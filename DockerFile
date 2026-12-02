@@ -1,0 +1,8 @@
+FROM node:24-alpine
+RUN apk add --no-cache ffmpeg
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+CMD ["npm", "run", "dev"]
+#There's no EXPOSE because the worker never receives HTTP requests; it only pulls jobs from Redis.
