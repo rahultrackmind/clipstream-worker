@@ -9,6 +9,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { env } from "../config/env";
 import { hashStream } from "../lib/hash-stream.js";
+import path from "node:path";
 
 export const s3 = new S3Client({
   endpoint: env.s3Endpoint,
@@ -46,4 +47,36 @@ export async function uploadFile(
       ContentLength: size,
     }),
   );
+}
+const CONTENT_TYPES: Record<string, string> = {
+  ".m3u8": "application/vnd.apple.mpegurl",
+  ".ts": "video/mp2t",
+};
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+async function uploadPublic(key: string, file: string) {
+  const { size } = await stat(file);
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      Body: createReadStream(file),
+      ContentLength: size,
+      ContentType:
+        CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream",
+      CacheControl: IMMUTABLE,
+    }),
+  );
+}
+export async function uploadFiles(
+  files: { key: string; file: string }[],
+  concurrency = 8,
+) {
+  const queue = [...files];
+  async function worker() {
+    for (let item = queue.shift(); item; item = queue.shift()) {
+      await uploadPublic(item.key, item.file);
+    }
+  }
+  await Promise.all(Array.from({ length: concurrency }, worker));
 }
